@@ -29,7 +29,7 @@ jobs:
         run: dotnet restore tests/BTCPayServer.Plugins.Coinsnap.Tests/BTCPayServer.Plugins.Coinsnap.Tests.csproj --locked-mode
 
       - name: Run unit tests
-        run: dotnet test tests/BTCPayServer.Plugins.Coinsnap.Tests/BTCPayServer.Plugins.Coinsnap.Tests.csproj --no-restore --configuration Release
+        run: dotnet test tests/BTCPayServer.Plugins.Coinsnap.Tests/BTCPayServer.Plugins.Coinsnap.Tests.csproj --no-restore --configuration Release --disable-build-servers --maxcpucount:1 -p:BuildInParallel=false
 
       - name: Upload test results on failure
         if: failure()
