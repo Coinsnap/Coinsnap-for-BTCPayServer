@@ -1,0 +1,36 @@
+name: Coinsnap Plugin Unit Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout plugin and BTCPay submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore locked dependencies
+        run: dotnet restore tests/BTCPayServer.Plugins.Coinsnap.Tests/BTCPayServer.Plugins.Coinsnap.Tests.csproj --locked-mode
+
+      - name: Run unit tests
+        run: dotnet test tests/BTCPayServer.Plugins.Coinsnap.Tests/BTCPayServer.Plugins.Coinsnap.Tests.csproj --no-restore --configuration Release --disable-build-servers --maxcpucount:1 -p:BuildInParallel=false
+
+      - name: Upload test results on failure
+        if: failure()
+        run: echo "Review build logs; this job is not the Docker-backed ReleaseGate integration suite."
