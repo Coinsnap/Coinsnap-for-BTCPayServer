@@ -99,7 +99,7 @@ public class StateStorageTests
         Assert.Equal(CoinsnapRetention.MaxPayablePerStore + 1, repository.Snapshot().Count);
     }
 
-    /// <summary>Invoices still in their re-check hour are never evicted; the store is refused instead.</summary>
+    /// <summary>Invoices still in their 24-hour re-check window are never evicted; the store is refused instead.</summary>
     [Fact]
     public async Task AFullStoreIsRefusedRatherThanLosingInvoicesStillBeingRechecked()
     {
@@ -114,12 +114,13 @@ public class StateStorageTests
     }
 
     [Fact]
-    public async Task AFullStoreEvictsOnlyItsOwnEntriesPastTheRecheckHour()
+    public async Task AFullStoreEvictsOnlyItsOwnEntriesPast24Hours()
     {
         var clock = new TestClock();
         var repository = await Preloaded(clock,
-            ("store:flooded", CoinsnapRetention.MaxTrackedPerStore, clock.UtcNow.AddHours(-2)),
-            ("store:other", 10, clock.UtcNow.AddHours(-2)));
+            ("store:flooded", CoinsnapRetention.MaxTrackedPerStore, clock.UtcNow.AddMinutes(-30)),
+            ("store:other", 10, clock.UtcNow.AddMinutes(-30)));
+        clock.UtcNow += TimeSpan.FromHours(26);
 
         await repository.AddAsync(Pending(clock, "store:flooded", 900_000));
 
@@ -205,7 +206,7 @@ public class StateStorageTests
         await repository.EnsureLoadedAsync();
 
         var kept = repository.Snapshot().Select(s => s.PaymentHash).Order().ToList();
-        Assert.Equal(new[] { Hash(1), Hash(2), Hash(4) }.Order(), kept);
+        Assert.Equal(new[] { Hash(1), Hash(2), Hash(4), Hash(5) }.Order(), kept);
     }
 
     private static CoinsnapPersistedInvoiceStates Persisted(params CoinsnapInvoiceState[] states) =>
