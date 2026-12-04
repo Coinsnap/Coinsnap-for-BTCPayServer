@@ -161,7 +161,7 @@ internal sealed class CoinsnapSettlementPoller : IHostedService
                     cancellationToken);
                 break;
 
-            // Expired and unsettled: keep re-checking through the grace period, because a settlement can
+            // Expired and unsettled: keep re-checking through the 24-hour grace period, because a settlement can
             // surface late, and drop the invoice only once a check after the grace still finds it unpaid.
             case CoinsnapVerificationOutcome.Expired:
                 pollState.Errors = 0;
