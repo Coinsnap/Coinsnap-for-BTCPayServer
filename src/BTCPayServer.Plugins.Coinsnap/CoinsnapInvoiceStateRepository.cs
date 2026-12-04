@@ -176,8 +176,17 @@ internal sealed class CoinsnapInvoiceStateRepository : ICoinsnapInvoiceStateRepo
             settled.Settled = true;
             settled.Preimage = preimage;
             settled.PaidAt = paidAt;
+            // Persist first: a failed database write must leave the invoice pending in memory
+            // so that the settlement poller can retry and eventually notify BTCPay.
+            var snapshot = new CoinsnapPersistedInvoiceStates
+            {
+                Invoices = _states.Values.Select(state =>
+                    state.PaymentHash.Equals(paymentHash, StringComparison.OrdinalIgnoreCase)
+                        ? settled.Clone()
+                        : state.Clone()).ToList()
+            };
+            await _store.SaveAsync(snapshot, cancellationToken);
             _states[paymentHash] = settled;
-            await SaveSnapshotAsync(cancellationToken);
         }
         finally
         {
