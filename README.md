@@ -139,8 +139,8 @@ Requires the **.NET 10 SDK**.
 Clone the repository, including its submodules:
 
 ```bash
-git clone --recurse-submodules https://github.com/Coinsnap/coinsnap-wallet-btcpay-plugin.git
-cd coinsnap-wallet-btcpay-plugin
+git clone --recurse-submodules https://github.com/Coinsnap/Coinsnap-for-BTCPayServer.git
+cd Coinsnap-for-BTCPayServer
 ```
 
 For an existing checkout, initialize submodules with:
