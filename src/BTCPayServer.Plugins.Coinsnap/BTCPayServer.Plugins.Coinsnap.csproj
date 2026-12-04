@@ -5,6 +5,8 @@
     <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
     <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Product>Coinsnap Wallet for BTCPay Server</Product>
@@ -15,7 +17,7 @@
     <Company>Coinsnap</Company>
     <Copyright>Copyright © 2026 Coinsnap</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/Coinsnap/coinsnap-wallet-btcpay-plugin</RepositoryUrl>
+    <RepositoryUrl>https://github.com/Coinsnap/Coinsnap-for-BTCPayServer</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <RootNamespace>BTCPayServer.Plugins.Coinsnap</RootNamespace>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
