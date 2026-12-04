@@ -139,13 +139,11 @@ internal sealed class CoinsnapInvoiceStateRepository : ICoinsnapInvoiceStateRepo
         try
         {
             EnsureCapacity(state);
-            if (_states.TryGetValue(state.PaymentHash, out var existing))
-            {
-                if (!existing.ConnectionIdentity.Equals(state.ConnectionIdentity, StringComparison.Ordinal))
-                    throw new InvalidOperationException("A Coinsnap payment hash is already owned by another store connection.");
-                if (existing.Settled)
-                    throw new InvalidOperationException("A settled Coinsnap payment hash cannot be tracked again.");
-            }
+            // A payment hash uniquely identifies one BOLT11 invoice. Even inside the same
+            // store, accepting it again would reassign an earlier payment to a new order.
+            if (_states.ContainsKey(state.PaymentHash))
+                throw new InvalidOperationException(
+                    "This Coinsnap Lightning payment hash is already tracked and cannot be reused.");
 
             _states[state.PaymentHash] = state.Clone();
             await SaveSnapshotAsync(cancellationToken);
