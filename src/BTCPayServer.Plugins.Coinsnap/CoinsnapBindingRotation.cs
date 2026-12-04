@@ -39,23 +39,31 @@ public sealed class CoinsnapBindingRotation : EventHostedServiceBase
         Subscribe<StoreUserEvent.Updated>();
         Subscribe<StoreRoleEvent.Updated>();
         Subscribe<StoreRoleEvent.Removed>();
-        // A deleted or disabled user's memberships are gone by now, so every bound store is rotated.
-        Subscribe<UserEvent.Deleted>();
-        Subscribe<UserEvent.DisabledChanged>();
+        // UserEvent.Deleted / DisabledChanged do not identify a store. Rotating every
+        // bound store on these events lets an unrelated account affect all merchants.
+        // StoreUserEvent.Removed / Updated provide the actual affected store ID.
+        // Account-level revocation must be addressed separately with scoped membership data.
     }
 
     protected override async Task ProcessEvent(object evt, CancellationToken cancellationToken)
     {
-        // A server-wide role has no store; its change can affect any store holding a binding.
-        var stores = evt switch
-        {
-            StoreUserEvent e => new[] { e.StoreId },
-            StoreRoleEvent e when !string.IsNullOrEmpty(e.StoreId) => new[] { e.StoreId },
-            StoreRoleEvent or UserEvent => _binding.BoundStores.ToArray(),
-            _ => Array.Empty<string>()
-        };
+        var stores = AffectedStoreIds(evt);
+        // Never rotate every store in response to an unscoped user/role event.
         foreach (var storeId in stores)
             await RotateWithRetryAsync(storeId, cancellationToken);
+    }
+
+    // BTCPay 2.4.7 supplies the affected store for these events. A missing store ID
+    // must not be interpreted as a server-wide authorization to rotate every binding.
+    internal static IReadOnlyCollection<string> AffectedStoreIds(object evt)
+    {
+        var storeId = evt switch
+        {
+            StoreUserEvent e => e.StoreId,
+            StoreRoleEvent e => e.StoreId,
+            _ => null
+        };
+        return string.IsNullOrWhiteSpace(storeId) ? [] : [storeId];
     }
 
     private async Task RotateWithRetryAsync(string storeId, CancellationToken cancellationToken)
