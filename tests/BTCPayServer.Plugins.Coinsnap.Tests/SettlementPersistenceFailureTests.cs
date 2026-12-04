@@ -4,7 +4,7 @@ namespace BTCPayServer.Plugins.Coinsnap.Tests;
 /// Regression for security review finding #4: a failed durable write must not
 /// mark an invoice settled in memory or emit the settlement notification.
 /// The next verification attempt must be able to persist and notify.
-—</summary>
+/// </summary>
 public class SettlementPersistenceFailureTests
 {
     [Fact]
