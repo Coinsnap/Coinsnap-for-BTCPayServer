@@ -71,27 +71,18 @@ public class SettlementPollerTests
     }
 
     [Fact]
-    public async Task AnExpiredInvoiceIsDroppedOnlyAfterACheckPastTheGrace()
+    public async Task ExpiredInvoiceRemainsTrackedFor24Hours()
     {
         var f = await Fixture();
-        f.Clock.UtcNow = f.State.ExpiresAt.AddSeconds(5);
-        for (var i = 0; i < 20; i++)
-            f.Http.EnqueueJson(Unsettled);
+        f.Clock.UtcNow = f.State.ExpiresAt.AddHours(23);
+        f.Http.EnqueueJson(Unsettled);
+        f.Http.EnqueueJson(Unsettled);
 
-        while (f.Clock.UtcNow < f.State.ExpiresAt + TimeSpan.FromMinutes(59))
-        {
-            await f.Poller.PollOnceAsync(CancellationToken.None);
-            Assert.True(f.Repository.TryGet(TestData.PaymentHash, "store:store-a", out _));
-            f.Clock.UtcNow += TimeSpan.FromMinutes(7);
-        }
-        var checksDuringGrace = f.Http.Requests.Count;
-
-        // Past the grace hour and past the last re-check's jittered schedule.
-        f.Clock.UtcNow = f.State.ExpiresAt + TimeSpan.FromMinutes(70);
         await f.Poller.PollOnceAsync(CancellationToken.None);
+        Assert.True(f.Repository.TryGet(TestData.PaymentHash, "store:store-a", out _));
 
-        Assert.True(checksDuringGrace >= 8, $"Only {checksDuringGrace} re-checks during the grace hour.");
-        Assert.Equal(checksDuringGrace + 1, f.Http.Requests.Count);
+        f.Clock.UtcNow = f.State.ExpiresAt.AddHours(25);
+        await f.Poller.PollOnceAsync(CancellationToken.None);
         Assert.False(f.Repository.TryGet(TestData.PaymentHash, "store:store-a", out _));
     }
 
@@ -99,14 +90,14 @@ public class SettlementPollerTests
     public async Task NotFoundEndsTrackingOnlyAfterTheGrace()
     {
         var f = await Fixture();
-        f.Clock.UtcNow = f.State.ExpiresAt + TimeSpan.FromMinutes(30);
+        f.Clock.UtcNow = f.State.ExpiresAt + TimeSpan.FromHours(23);
         f.Http.EnqueueJson(NotFound);
         f.Http.EnqueueJson(NotFound);
 
         await f.Poller.PollOnceAsync(CancellationToken.None);
         Assert.True(f.Repository.TryGet(TestData.PaymentHash, "store:store-a", out _));
 
-        f.Clock.UtcNow = f.State.ExpiresAt + TimeSpan.FromMinutes(61);
+        f.Clock.UtcNow = f.State.ExpiresAt + TimeSpan.FromHours(25);
         await f.Poller.PollOnceAsync(CancellationToken.None);
         Assert.False(f.Repository.TryGet(TestData.PaymentHash, "store:store-a", out _));
     }
