@@ -15,23 +15,32 @@ namespace BTCPayServer.Plugins.Coinsnap;
 /// Revokes a store's binding whenever who may manage the store changes, so a manager who is removed
 /// or demoted cannot reuse a binding they once saw. The store's own connection is re-saved with the
 /// new binding, so the merchant has nothing to do.
+/// Only the stores a change actually touches are rotated: an account event never rotates every store,
+/// because any user may delete their own account and that must not disturb other merchants.
 /// </summary>
 public sealed class CoinsnapBindingRotation : EventHostedServiceBase
 {
     private readonly ICoinsnapStoreBinding _binding;
     private readonly IServiceProvider _provider;
+    private readonly ICoinsnapUserStores _userStores;
     private readonly ILogger<CoinsnapBindingRotation> _logger;
+    private IEventAggregatorSubscription? _userDisabled;
 
     internal CoinsnapBindingRotation(
         EventAggregator eventAggregator,
         ICoinsnapStoreBinding binding,
         IServiceProvider provider,
-        ILogger<CoinsnapBindingRotation> logger) : base(eventAggregator, logger)
+        ILogger<CoinsnapBindingRotation> logger,
+        ICoinsnapUserStores? userStores = null) : base(eventAggregator, logger)
     {
         _binding = binding;
         _provider = provider;
+        _userStores = userStores ?? new BtcpayCoinsnapUserStores(provider);
         _logger = logger;
     }
+
+    /// <summary>Queued request to rotate stores resolved when the triggering event was published.</summary>
+    internal sealed record RotateStores(IReadOnlyCollection<string> StoreIds);
 
     protected override void SubscribeToEvents()
     {
@@ -39,32 +48,69 @@ public sealed class CoinsnapBindingRotation : EventHostedServiceBase
         Subscribe<StoreUserEvent.Updated>();
         Subscribe<StoreRoleEvent.Updated>();
         Subscribe<StoreRoleEvent.Removed>();
-        // UserEvent.Deleted / DisabledChanged do not identify a store. Rotating every
-        // bound store on these events lets an unrelated account affect all merchants.
-        // StoreUserEvent.Removed / Updated provide the actual affected store ID.
-        // Account-level revocation must be addressed separately with scoped membership data.
+        // UserEvent.Deleted is not handled: by then the account's memberships are gone, so it cannot say
+        // which stores to rotate. Deleting an account always disables it first, handled below.
+    }
+
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        // Inline, not queued: Publish runs this while the account still has its memberships, before
+        // UserService.DeleteUserAndAssociatedData deletes it (it disables the account first).
+        _userDisabled = EventAggregator.Subscribe<UserEvent.DisabledChanged>(e => OnUserDisabled(e));
+        await base.StartAsync(cancellationToken);
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _userDisabled?.Dispose();
+        _userDisabled = null;
+        await base.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Resolves the bound stores of a user who was just disabled (or is being deleted) and queues their
+    /// rotation. Returns the stores queued.
+    /// </summary>
+    internal IReadOnlyCollection<string> OnUserDisabled(UserEvent.DisabledChanged evt)
+    {
+        if (!evt.Disabled || string.IsNullOrEmpty(evt.User?.Id))
+            return [];
+        try
+        {
+            var userStores = _userStores.GetStoreIdsAsync(evt.User.Id).GetAwaiter().GetResult();
+            var bound = _binding.BoundStores.ToHashSet(StringComparer.Ordinal);
+            var affected = userStores.Where(bound.Contains).Distinct(StringComparer.Ordinal).ToArray();
+            if (affected.Length > 0)
+                PushEvent(new RotateStores(affected));
+            return affected;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not resolve the stores of a disabled user to rotate their Coinsnap bindings");
+            return [];
+        }
     }
 
     protected override async Task ProcessEvent(object evt, CancellationToken cancellationToken)
     {
-        var stores = AffectedStoreIds(evt);
-        // Never rotate every store in response to an unscoped user/role event.
-        foreach (var storeId in stores)
+        foreach (var storeId in AffectedStoreIds(evt, _binding.BoundStores))
             await RotateWithRetryAsync(storeId, cancellationToken);
     }
 
-    // BTCPay 2.4.7 supplies the affected store for these events. A missing store ID
-    // must not be interpreted as a server-wide authorization to rotate every binding.
-    internal static IReadOnlyCollection<string> AffectedStoreIds(object evt)
-    {
-        var storeId = evt switch
+    /// <summary>
+    /// The stores an event touches. A store user or store role names its store. A server-wide role (no
+    /// store) can change permissions in any store, but only a server admin can change one, so it still
+    /// rotates every bound store. Account events are resolved inline into <see cref="RotateStores"/>.
+    /// </summary>
+    internal static IReadOnlyCollection<string> AffectedStoreIds(object evt, IReadOnlyCollection<string> boundStores) =>
+        evt switch
         {
-            StoreUserEvent e => e.StoreId,
-            StoreRoleEvent e => e.StoreId,
-            _ => null
+            RotateStores e => e.StoreIds,
+            StoreUserEvent e when !string.IsNullOrWhiteSpace(e.StoreId) => [e.StoreId],
+            StoreRoleEvent e when !string.IsNullOrWhiteSpace(e.StoreId) => [e.StoreId],
+            StoreRoleEvent => boundStores.ToArray(),
+            _ => []
         };
-        return string.IsNullOrWhiteSpace(storeId) ? [] : [storeId];
-    }
 
     private async Task RotateWithRetryAsync(string storeId, CancellationToken cancellationToken)
     {
@@ -126,5 +172,21 @@ public sealed class CoinsnapBindingRotation : EventHostedServiceBase
         await stores.UpdateStore(store);
         _logger.LogInformation("Rotated the Coinsnap binding of store {StoreId}", CoinsnapLogMask.StoreId(storeId));
         return config.ConnectionString;
+    }
+}
+
+/// <summary>The stores a user is a member of.</summary>
+internal interface ICoinsnapUserStores
+{
+    Task<IReadOnlyCollection<string>> GetStoreIdsAsync(string userId);
+}
+
+internal sealed class BtcpayCoinsnapUserStores(IServiceProvider provider) : ICoinsnapUserStores
+{
+    public async Task<IReadOnlyCollection<string>> GetStoreIdsAsync(string userId)
+    {
+        // Resolved lazily, as in CoinsnapBindingRotation.RotateAsync.
+        var stores = provider.GetRequiredService<StoreRepository>();
+        return (await stores.GetStoresByUserId(userId)).Select(s => s.Id).ToArray();
     }
 }
