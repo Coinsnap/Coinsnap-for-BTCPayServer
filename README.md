@@ -164,6 +164,19 @@ artifacts/BTCPayServer.Plugins.Coinsnap/<version>/
 
 For local debugging with BTCPay Server, run `./plugin-register.sh`.
 
+### Reproducible release builds
+
+`pack.sh` pins the package's file timestamps to the commit time (override with `SOURCE_DATE_EPOCH`),
+so the same commit, built clean with the same SDK on the same OS, gives a byte-identical `.btcpay`.
+The compiled DLL still depends on the exact SDK and platform: release packages are built clean on Linux
+in `mcr.microsoft.com/dotnet/sdk:10.0.203`, and anyone can check a release hash the same way:
+
+```bash
+docker run --rm -v "$PWD":/w -w /w -e CI=true mcr.microsoft.com/dotnet/sdk:10.0.203 ./pack.sh
+```
+
+`scripts/check-reproducible-package.sh` builds twice and fails unless both packages are identical.
+
 ## Development and release status
 
 **Current version:** 0.1.0 (beta).
