@@ -24,17 +24,24 @@ public class TenantIsolationTests
     }
 
     [Fact]
-    public async Task CancelInvoiceStillDeletesTheOwningStoresInvoice()
+    // Security review #3: BTCPay cancelling a checkout does not make the Coinsnap BOLT11 unpayable, so the
+    // owning store's cancel keeps the invoice tracked and a later settlement still reaches BTCPay.
+    public async Task CancelInvoiceByTheOwningStoreStillRecordsALaterSettlement()
     {
         var clock = new TestClock();
         var repository = new CoinsnapInvoiceStateRepository(new MemoryStateStore());
         await repository.EnsureLoadedAsync();
         await repository.AddAsync(TestData.State(clock, identity: "store:victim"));
         var owner = Client("store:victim", "victim", Service(repository, clock), repository);
+        var settled = new List<CoinsnapInvoiceState>();
+        repository.Settled += settled.Add;
 
         await owner.CancelInvoice(TestData.PaymentHash);
+        await repository.MarkSettledAsync(TestData.PaymentHash, TestData.Preimage, clock.UtcNow);
 
-        Assert.False(repository.TryGet(TestData.PaymentHash, "store:victim", out _));
+        Assert.True(repository.TryGet(TestData.PaymentHash, "store:victim", out var state));
+        Assert.True(state.Settled);
+        Assert.Equal("store:victim", Assert.Single(settled).ConnectionIdentity);
     }
 
     [Fact]

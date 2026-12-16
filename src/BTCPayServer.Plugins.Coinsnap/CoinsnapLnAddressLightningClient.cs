@@ -144,7 +144,10 @@ public sealed class CoinsnapLnAddressLightningClient : IExtendedLightningClient
     public async Task CancelInvoice(string invoiceId, CancellationToken cancellation = default)
     {
         await EnsureStoreDeclaresConnectionAsync(cancellation);
-        await _states.RemoveAsync(invoiceId, _connectionIdentity, cancellation);
+        // LNURL-pay BOLT11 invoices remain payable after BTCPay cancels a checkout.
+        // Keep tracking the payment until retention expires: removing it here would
+        // silently lose any later settlement of the original Lightning invoice.
+        await _states.EnsureLoadedAsync(cancellation);
     }
 
     public async Task<ValidationResult?> Validate()
