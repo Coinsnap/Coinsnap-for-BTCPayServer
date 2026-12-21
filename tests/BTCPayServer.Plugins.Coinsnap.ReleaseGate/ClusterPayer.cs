@@ -59,6 +59,17 @@ public sealed class ClusterPayer : IDisposable
         return new PaymentResult(paymentHash, preimageHex);
     }
 
+    /// <summary>Sends coins on-chain from the paying node, for invoices paid partly on-chain.</summary>
+    public async Task<string> SendOnChainAsync(string address, long satoshis)
+    {
+        using var response = await _http.PostAsJsonAsync("v1/transactions",
+            new { addr = address, amount = satoshis.ToString(), sat_per_vbyte = "2", spend_unconfirmed = true });
+        var payload = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"LND returned {(int)response.StatusCode}: {payload}");
+        return JsonDocument.Parse(payload).RootElement.GetProperty("txid").GetString()!;
+    }
+
     /// <summary>
     /// LND refuses to pay its own invoices, so a dev host that mints on the paying node would fail
     /// every payment test one by one. Catch that once, before BTCPay even starts.

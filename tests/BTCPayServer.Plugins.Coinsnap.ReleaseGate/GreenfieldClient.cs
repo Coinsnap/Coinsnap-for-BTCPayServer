@@ -330,6 +330,23 @@ public sealed class GreenfieldClient : IDisposable
         throw new InvalidOperationException($"Invoice {invoiceId} exposed no BTC-LN destination.");
     }
 
+    public async Task<string> GetOnChainDestinationAsync(string storeId, string invoiceId)
+    {
+        using var response = await _http.GetAsync(
+            $"api/v1/stores/{storeId}/invoices/{invoiceId}/payment-methods");
+        var methods = await ReadAsync(response);
+
+        foreach (var method in methods.EnumerateArray())
+        {
+            if (method.GetProperty("paymentMethodId").GetString() == "BTC-CHAIN" &&
+                method.TryGetProperty("destination", out var destination) &&
+                destination.GetString() is { Length: > 0 } address)
+                return address;
+        }
+
+        throw new InvalidOperationException($"Invoice {invoiceId} exposed no BTC-CHAIN destination.");
+    }
+
     /// <summary>Payments recorded against the lightning method. Guards against double crediting.</summary>
     /// <summary>Payments across every method, for invoices BTCPay may record under BTC-LNURL.</summary>
     public async Task<int> CountAllPaymentsAsync(string storeId, string invoiceId)
