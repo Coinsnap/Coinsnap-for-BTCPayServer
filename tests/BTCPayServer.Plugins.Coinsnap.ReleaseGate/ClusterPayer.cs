@@ -33,26 +33,30 @@ public sealed class ClusterPayer : IDisposable
 
     public async Task<PaymentResult> PayAsync(string bolt11)
     {
-        var body = new { payment_request = bolt11, fee_limit = new { fixed_ = "50" } };
-
-        // LND's REST field is literally "fixed", which is not a usable C# identifier.
-        var json = JsonSerializer.Serialize(body).Replace("\"fixed_\"", "\"fixed\"");
-        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-
-        using var response = await _http.PostAsync("v1/channels/transactions", content);
+        // Router v2: LND 0.21 dropped the REST route of the old SendPaymentSync (v1/channels/transactions).
+        var body = new { payment_request = bolt11, timeout_seconds = 60, fee_limit_sat = "50", no_inflight_updates = true };
+        using var response = await _http.PostAsJsonAsync("v2/router/send", body);
         var payload = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException(
                 $"LND returned {(int)response.StatusCode}: {payload}");
 
-        var result = JsonDocument.Parse(payload).RootElement;
+        // A stream of JSON objects, one per update; the last one carries the final state.
+        JsonElement? last = null;
+        foreach (var line in payload.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var update = JsonDocument.Parse(line).RootElement;
+            if (update.TryGetProperty("error", out var streamError))
+                throw new InvalidOperationException($"Payment failed: {streamError}");
+            last = update.TryGetProperty("result", out var result) ? result : update;
+        }
 
-        var error = result.TryGetProperty("payment_error", out var e) ? e.GetString() : null;
-        if (!string.IsNullOrEmpty(error))
-            throw new InvalidOperationException($"Payment failed: {error}");
+        if (last is not { } payment || payment.GetProperty("status").GetString() != "SUCCEEDED")
+            throw new InvalidOperationException(
+                $"Payment failed: {(last is { } p && p.TryGetProperty("failure_reason", out var reason) ? reason.GetString() : payload)}");
 
-        var preimage = Convert.FromBase64String(result.GetProperty("payment_preimage").GetString()!);
+        var preimage = Convert.FromHexString(payment.GetProperty("payment_preimage").GetString()!);
         var preimageHex = Convert.ToHexString(preimage).ToLowerInvariant();
         var paymentHash = Convert.ToHexString(SHA256.HashData(preimage)).ToLowerInvariant();
 

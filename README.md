@@ -164,6 +164,23 @@ artifacts/BTCPayServer.Plugins.Coinsnap/<version>/
 
 For local debugging with BTCPay Server, run `./plugin-register.sh`.
 
+### Release gate on a local regtest stack
+
+The release gate (`tests/BTCPayServer.Plugins.Coinsnap.ReleaseGate`) starts a real BTCPay Server with the
+plugin and pays its invoices over Lightning. It normally runs against Coinsnap's regtest LNURL host. To run it
+on your own machine with only Docker:
+
+```bash
+tests/BTCPayServer.Plugins.Coinsnap.ReleaseGate/local/run-local.sh            # start the stack, run every test
+tests/BTCPayServer.Plugins.Coinsnap.ReleaseGate/local/run-local.sh test "FullyQualifiedName~PaymentLifecycle"
+tests/BTCPayServer.Plugins.Coinsnap.ReleaseGate/local/run-local.sh down       # remove the stack and its volumes
+```
+
+The script uses BTCPay's own test containers (bitcoind, NBXplorer, Postgres, two LND nodes) and
+`local/fake_lnurl.py` in place of the Coinsnap host. A pass shows the plugin works against a server that
+behaves as Coinsnap documents it; it says nothing about Coinsnap's real server. The stack needs about 5 GB of
+free Docker disk, and the dev host name resolves through sslip.io.
+
 ## Development and release status
 
 **Current version:** 0.1.0 (beta).

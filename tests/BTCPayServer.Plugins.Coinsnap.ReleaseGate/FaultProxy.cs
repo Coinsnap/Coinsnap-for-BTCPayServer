@@ -38,15 +38,20 @@ public sealed class FaultProxy : IAsyncDisposable
 
         await Docker.RunAsync("rm", "-f", Container);
         var script = Path.Combine(GateConfig.RepoRoot, "tests", "BTCPayServer.Plugins.Coinsnap.ReleaseGate", "fault_proxy.py");
-        var (code, _, error) = await Docker.RunAsync(
+        List<string> args =
+        [
             // Runs as this user so it can read the owner-only key and write the hits log.
             "run", "-d", "--rm", "--name", Container, "--user", await CurrentUserAsync(),
             "-p", $"{Endpoint}:8443",
             "-v", $"{GateCertificateAuthority.CertDir}:/certs:ro",
             "-v", $"{WorkDir}:/gate",
-            "-v", $"{script}:/proxy.py:ro",
-            Image,
-            "python", "-u", "/proxy.py", GateConfig.DevHost);
+            "-v", $"{script}:/proxy.py:ro"
+        ];
+        // A local regtest dev host has no public certificate; trust only its CA, and only in the proxy.
+        if (GateConfig.UpstreamCaFile is { } upstreamCa)
+            args.AddRange(["-v", $"{upstreamCa}:/upstream-ca.pem:ro", "-e", "SSL_CERT_FILE=/upstream-ca.pem"]);
+        args.AddRange([Image, "python", "-u", "/proxy.py", GateConfig.DevHost]);
+        var (code, _, error) = await Docker.RunAsync([.. args]);
         if (code != 0)
             throw new InvalidOperationException($"Could not start the fault proxy: {error}");
 
