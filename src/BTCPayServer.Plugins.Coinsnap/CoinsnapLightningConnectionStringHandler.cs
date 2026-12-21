@@ -20,6 +20,7 @@ public sealed class CoinsnapLightningConnectionStringHandler : ILightningConnect
     private readonly ILoggerFactory _loggerFactory;
     private static readonly TimeSpan StateLoadTimeout = TimeSpan.FromSeconds(10);
     private readonly CoinsnapAvailability _availability = new();
+    private readonly CoinsnapClientQuota _quota;
 
     internal CoinsnapLightningConnectionStringHandler(
         IHttpClientFactory httpClientFactory,
@@ -28,7 +29,8 @@ public sealed class CoinsnapLightningConnectionStringHandler : ILightningConnect
         ICoinsnapClock clock,
         ICoinsnapStoreConfigLookup storeConfig,
         ICoinsnapStoreBinding binding,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        CoinsnapClientQuota? quota = null)
     {
         _httpClientFactory = httpClientFactory;
         _bolt11Parser = bolt11Parser;
@@ -37,6 +39,8 @@ public sealed class CoinsnapLightningConnectionStringHandler : ILightningConnect
         _storeConfig = storeConfig;
         _binding = binding;
         _loggerFactory = loggerFactory;
+        // One quota for every client this handler builds: BTCPay builds a new client per invoice.
+        _quota = quota ?? new CoinsnapClientQuota(new HttpContextCoinsnapClientSource(), clock);
     }
 
     public ILightningClient? Create(string connectionString, Network network, out string? error)
@@ -132,7 +136,8 @@ public sealed class CoinsnapLightningConnectionStringHandler : ILightningConnect
             _states,
             _clock,
             _loggerFactory.CreateLogger<CoinsnapLnurlService>(),
-            _availability);
+            _availability,
+            _quota);
 
         error = null;
         return new CoinsnapLnAddressLightningClient(address!, identity, storeId, network, service, _states, _storeConfig);
