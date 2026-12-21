@@ -34,6 +34,7 @@ internal sealed class CoinsnapLnurlService
     private readonly ICoinsnapClock _clock;
     private readonly ILogger<CoinsnapLnurlService> _logger;
     private readonly CoinsnapAvailability _availability;
+    private readonly CoinsnapClientQuota? _quota;
 
     public CoinsnapLnurlService(
         CoinsnapHttpClient http,
@@ -41,7 +42,8 @@ internal sealed class CoinsnapLnurlService
         ICoinsnapInvoiceStateRepository states,
         ICoinsnapClock clock,
         ILogger<CoinsnapLnurlService> logger,
-        CoinsnapAvailability? availability = null)
+        CoinsnapAvailability? availability = null,
+        CoinsnapClientQuota? quota = null)
     {
         _http = http;
         _bolt11Parser = bolt11Parser;
@@ -49,6 +51,7 @@ internal sealed class CoinsnapLnurlService
         _clock = clock;
         _logger = logger;
         _availability = availability ?? new CoinsnapAvailability();
+        _quota = quota;
     }
 
     public async Task<CoinsnapLnurlPayResponse> GetMetadataAsync(
@@ -113,6 +116,10 @@ internal sealed class CoinsnapLnurlService
         ValidateWholeSatoshis(amountMsat);
         var expirySeconds = ToExpirySeconds(expiry);
 
+        // Before any request to Coinsnap: a client over its quota must not mint another BOLT11.
+        using var reservation = _quota is null
+            ? null
+            : await _quota.ReserveAsync(connectionIdentity, storeId, cancellationToken);
         _availability.EnsureReachable(address.Value, _clock.UtcNow);
         CoinsnapHttpResponse response;
         CoinsnapLnurlPayResponse? metadata;
@@ -178,6 +185,7 @@ internal sealed class CoinsnapLnurlService
             ExpiresAt = parsed.ExpiresAt
         };
         await _states.AddAsync(state, cancellationToken);
+        reservation?.Commit(parsed.ExpiresAt);
         // Cached only once it produced a valid invoice, so a bad answer is never reused.
         _availability.StoreMetadata(address.Value, metadata, _clock.UtcNow);
 
