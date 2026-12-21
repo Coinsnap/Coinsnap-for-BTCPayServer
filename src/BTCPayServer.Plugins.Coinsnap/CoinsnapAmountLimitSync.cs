@@ -86,10 +86,16 @@ internal sealed class CoinsnapAmountLimitSync : EventHostedServiceBase
             maximum = CoinsnapAmountLimits.ToBitcoin(maxSendable);
         }
 
+        // Read the store again: the metadata request can take seconds, and writing back the copy read before it
+        // would silently undo whatever the merchant saved meanwhile, such as enabling LNURL. Only the blob is
+        // written, so payment method settings are never touched.
+        store = await stores.FindStore(storeId);
+        if (store is null)
+            return;
         var blob = store.GetStoreBlob();
         if (!CoinsnapAmountLimits.Apply(blob, maximum) || !store.SetStoreBlob(blob))
             return;
-        await stores.UpdateStore(store);
+        await stores.UpdateStoreBlob(store);
         _logger.LogInformation("Aligned the Lightning amount limits of store {StoreId} with Coinsnap ({Maximum} BTC)",
             CoinsnapLogMask.StoreId(storeId), maximum?.ToString() ?? "none");
     }
