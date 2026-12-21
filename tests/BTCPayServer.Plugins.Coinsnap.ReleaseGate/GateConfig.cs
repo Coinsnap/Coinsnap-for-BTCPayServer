@@ -23,6 +23,14 @@ public static class GateConfig
         "COINSNAP_GATE_LND_MACAROON",
         "Set it to a hex admin macaroon for the paying LND node (COINSNAP_GATE_LND_URL).");
 
+    /// <summary>
+    /// CA of a dev host whose certificate is not publicly trusted, such as the local regtest host in
+    /// local/run-local.sh. Only the fault proxy, which is the only thing that talks to the dev host directly
+    /// on BTCPay's behalf, is told to trust it.
+    /// </summary>
+    public static string? UpstreamCaFile =>
+        Environment.GetEnvironmentVariable("COINSNAP_GATE_UPSTREAM_CA") is { Length: > 0 } v ? v : null;
+
     /// <summary>Loopback port the fault proxy is published on; BTCPay connects to the dev host through it.</summary>
     public static int ProxyPort =>
         int.Parse(Get("COINSNAP_GATE_PROXY_PORT", "18443"));
