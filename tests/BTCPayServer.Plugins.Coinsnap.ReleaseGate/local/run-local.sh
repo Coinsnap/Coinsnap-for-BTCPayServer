@@ -38,6 +38,11 @@ up() {
 
     # The fake host sits on Docker's default bridge, which both the gate (host network) and the fault proxy
     # (default bridge) can reach, and on the compose network to reach the merchant LND.
+    # A host left over from another checkout serves that checkout's certificate: start a fresh one.
+    if docker inspect "$LNURL" >/dev/null 2>&1 &&
+        [[ $(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/certs"}}{{.Source}}{{end}}{{end}}' "$LNURL") != "$STATE/certs" ]]; then
+        docker rm -f "$LNURL" >/dev/null
+    fi
     if ! docker inspect "$LNURL" >/dev/null 2>&1; then
         docker run -d --name "$LNURL" -v "$HERE/fake_lnurl.py:/fake.py:ro" -v "$STATE/certs:/certs:ro" \
             python:3.12.7-alpine3.20 sleep infinity >/dev/null
